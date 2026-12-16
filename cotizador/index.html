@@ -27,7 +27,9 @@
     <a href="#cotizaciones">Cotizaciones</a>
     <a href="#postores">Postores</a>
     <a href="#asesores" class="adm">Asesores</a>
-    <a href="#escenarios" class="adm">Escenarios</a>
+    <a href="#avance" class="adm g">Avance</a>
+    <a href="#ofertas" class="adm g">Ofertas</a>
+    <a href="#escenarios" class="adm g">Escenarios</a>
   </nav>
 </header>
 
@@ -143,9 +145,66 @@
     <div id="listaAse" class="list"></div>
   </section>
 
+  <!-- ============ AVANCE (admin) ============ -->
+  <section id="v-avance" class="view" hidden>
+    <div class="bar">
+      <h2>Avance de la liquidación</h2>
+      <button class="btn sec" type="button" id="avRefresh">Actualizar</button>
+      <button class="btn sec" type="button" id="avXls">Excel</button>
+      <button class="btn" type="button" id="avPdf">Reporte PDF</button>
+    </div>
+    <p class="find" id="avFind"></p>
+    <div class="kpis" id="avKpis"></div>
+    <div class="card">
+      <h3>Situación del inventario, al costo</h3>
+      <div class="stack" id="avBar"></div>
+      <div class="legend" id="avLeg"></div>
+    </div>
+    <div class="cgrid">
+      <div class="card">
+        <h3>Alertas</h3>
+        <div id="avAlert"></div>
+        <h3 style="margin-top:18px">Marcas de vehículo</h3>
+        <label class="chk"><input type="checkbox" id="avTodas"> Ver todas las marcas</label>
+        <div class="scroll"><table class="tb" id="avMarcas"></table></div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>Proyección de cierre</h3>
+          <p class="hint">Lo aceptado (al monto de cierre) más lo que falta vender, con este descuento:</p>
+          <label class="inl">Descuento para lo pendiente <input type="range" id="avDesc" min="0" max="80" step="5" value="30"> <b id="avDescV"></b></label>
+          <div class="kv"><span>Aceptado</span><b id="pjA"></b></div>
+          <div class="kv"><span>Pendiente (costo)</span><b id="pjP"></b></div>
+          <div class="kv"><span>Pendiente con descuento</span><b id="pjPD"></b></div>
+          <div class="kv big"><span>Proyección total</span><b id="pjT"></b></div>
+          <p class="hint" id="pjI"></p>
+        </div>
+        <div class="card"><h3>Por asesor</h3><div class="scroll"><table class="tb" id="avAse"></table></div></div>
+        <div class="card"><h3>Por postor</h3><div class="scroll"><table class="tb" id="avPos"></table></div></div>
+      </div>
+    </div>
+    <p class="hint">Monto de cierre: la última oferta registrada del postor o, si no hay ofertas, el precio cotizado. Montos sin IGV.</p>
+  </section>
+
+  <!-- ============ OFERTAS (admin) ============ -->
+  <section id="v-ofertas" class="view" hidden>
+    <div class="bar">
+      <h2>Ofertas y negociación</h2>
+      <button class="btn sec" type="button" id="ofXls">Excel</button>
+    </div>
+    <div class="card filt">
+      <label>Comparar por marca<select id="ofMarca"><option value="">Todas las ofertas</option></select></label>
+      <label>Apertura %<input id="ofAp" type="number" min="0" max="90" step="5"></label>
+      <label>Objetivo %<input id="ofOb" type="number" min="0" max="90" step="5"></label>
+      <label>Mínimo %<input id="ofMn" type="number" min="0" max="90" step="5"></label>
+    </div>
+    <p class="find" id="ofFind"></p>
+    <div id="ofLista" class="list"></div>
+  </section>
+
   <!-- ============ ESCENARIOS (admin) ============ -->
   <section id="v-escenarios" class="view" hidden>
-    <div class="bar"><h2>Comparar escenarios de venta</h2></div>
+    <div class="bar"><h2>Comparar escenarios de venta</h2><button class="btn" type="button" id="escPdf">Descargar PDF</button></div>
     <p class="find" id="escFind"></p>
     <div class="egrid">
       <div class="card e1"><div class="lbl">Escenario 1 · Todo en un lote</div><div class="bigv" id="e1v"></div><div class="hint" id="e1s"></div></div>
@@ -186,6 +245,22 @@
     <label>Correo<input name="correo" type="email"></label>
     <p class="err" id="postErr"></p>
     <div class="act"><button class="btn sec" value="cancel" type="button" data-close>Cancelar</button><button class="btn" type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dOferta">
+  <form id="fOferta" method="dialog">
+    <h2>Registrar oferta del postor</h2>
+    <p class="hint" id="ofInfo"></p>
+    <div class="row2">
+      <label>Monto ofrecido (US$)<input name="monto" type="number" min="1" step="0.01" required inputmode="decimal"></label>
+      <label class="chk" style="align-self:center"><input type="checkbox" name="igv"> Incluye IGV</label>
+    </div>
+    <label>Observación<input name="obs" placeholder="Ej.: ofrece pagar en dos partes"></label>
+    <p class="err" id="ofErr"></p>
+    <div class="act"><button class="btn sec" type="button" data-close>Cerrar</button><button class="btn" type="submit">Registrar</button></div>
+    <h3 style="margin-top:14px">Ofertas anteriores</h3>
+    <div id="ofHist" class="hint">—</div>
   </form>
 </dialog>
 

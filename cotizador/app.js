@@ -90,7 +90,8 @@ $('fPerfil').addEventListener('submit', async e => {
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
 // ---------- navegación ----------
-const VIEWS = ['login', 'cotizar', 'cotizaciones', 'postores', 'asesores', 'escenarios'];
+const VIEWS = ['login', 'cotizar', 'cotizaciones', 'postores', 'asesores', 'avance', 'ofertas', 'escenarios'];
+const ADMIN_VIEWS = ['asesores', 'avance', 'ofertas', 'escenarios'];
 function show(v) {
   VIEWS.forEach(x => { $('v-' + x).hidden = x !== v; });
   document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
@@ -100,11 +101,13 @@ function route() {
   if (!S.token || !S.user) return show('login');
   let v = location.hash.slice(1) || 'cotizar';
   if (!VIEWS.includes(v) || v === 'login') v = 'cotizar';
-  if ((v === 'asesores' || v === 'escenarios') && S.user.rol !== 'admin') v = 'cotizar';
+  if (ADMIN_VIEWS.includes(v) && S.user.rol !== 'admin') v = 'cotizar';
   show(v);
   if (v === 'asesores') cargarAsesores();
   if (v === 'escenarios') cargarEsc();
   if (v === 'cotizaciones') cargarCots();
+  if (v === 'avance') cargarAvance();
+  if (v === 'ofertas') cargarOfertas();
 }
 addEventListener('hashchange', route);
 
@@ -215,7 +218,7 @@ $('ePdf').addEventListener('click', () => S.last && pdf(S.last));
 $('eXls').addEventListener('click', () => S.last && excel(S.last));
 
 // ---------- cotizaciones ----------
-async function cargarCots() { try { S.cots = await rpc('cotizaciones_listar', T()); pintarCots(); } catch (e) { toast(e.message); } }
+async function cargarCots() { try { [S.cots, S.ofr] = await Promise.all([rpc('cotizaciones_listar', T()), rpc('ofertas_resumen', T())]); pintarCots(); } catch (e) { toast(e.message); } }
 function pintarCots() {
   const q = $('buscaCot').value.trim().toLowerCase(), est = $('filtroEstado').value;
   const l = S.cots.filter(c => (!est || c.estado === est) && (!q || (c.numero + ' ' + c.postor.nombre + ' ' + c.asesor.nombre + ' ' + c.asesor.apellido).toLowerCase().includes(q)));
@@ -224,14 +227,17 @@ function pintarCots() {
       <div class="t">${esc(c.numero)} · ${esc(c.postor.nombre)} <span class="tag ${esc(c.estado)}">${esc(c.estado)}</span></div>
       <div class="s">${esc(c.descripcion)}</div>
       <div class="s">${fecha(c.fecha)} · Asesor: ${esc(c.asesor.nombre + ' ' + c.asesor.apellido)} · Descuento ${esc(c.descuento)} % · ${n0(c.items)} productos</div>
-      <div class="money">${usd(c.precio_sin_igv)} <span class="s">sin IGV</span></div></div>
+      <div class="money">${usd(c.precio_sin_igv)} <span class="s">sin IGV</span></div>
+      ${(S.ofr || {})[c.id] ? `<div class="s"><b>${S.ofr[c.id].n} oferta(s)</b> · última: ${usd(S.ofr[c.id].ultima)} sin IGV</div>` : ''}</div>
       <div class="a">${puede(c) ? `<select data-est="${esc(c.id)}" aria-label="Estado">${['Emitida', 'Aceptada', 'Rechazada'].concat(S.user.rol === 'admin' ? ['Anulada'] : []).map(x => `<option ${x === c.estado ? 'selected' : ''}>${x}</option>`).join('')}</select>` : ''}
+      ${puede(c) && c.estado !== 'Anulada' ? `<button class="btn sec" data-of="${esc(c.id)}" type="button">Oferta</button>` : ''}
       <button class="btn" data-pdf="${esc(c.id)}" type="button">PDF</button><button class="btn sec" data-xls="${esc(c.id)}" type="button">Excel</button></div></div>`).join('')
     || '<p class="hint">No hay cotizaciones con ese filtro.</p>';
 }
 $('buscaCot').addEventListener('input', pintarCots);
 $('filtroEstado').addEventListener('change', pintarCots);
 $('listaCot').addEventListener('click', e => {
+  if (e.target.dataset.of) return abrirOferta(S.cots.find(x => x.id === e.target.dataset.of));
   const c = S.cots.find(x => x.id === (e.target.dataset.pdf || e.target.dataset.xls)); if (!c) return;
   if (e.target.dataset.pdf) pdf(c); else excel(c);
 });
@@ -239,6 +245,27 @@ $('listaCot').addEventListener('change', async e => {
   const id = e.target.dataset.est; if (!id) return;
   try { await rpc('cotizacion_estado', { ...T(), p_id: id, p_estado: e.target.value }); toast('Estado actualizado'); cargarCots(); }
   catch (er) { toast(er.message); cargarCots(); }
+});
+
+// ---------- registrar oferta (asesor de la cotización o admin) ----------
+let ofCot = null;
+async function abrirOferta(c) {
+  if (!c) return; ofCot = c; const f = $('fOferta'); f.reset(); $('ofErr').textContent = '';
+  $('ofInfo').textContent = `${c.numero} · ${c.postor.nombre} · ${c.descripcion} · Cotizado: ${usd(c.precio_sin_igv)} sin IGV`;
+  $('ofHist').textContent = 'Cargando…'; $('dOferta').showModal(); histOferta();
+}
+async function histOferta() {
+  try {
+    const h = await rpc('ofertas_de_cotizacion', { ...T(), p_cotizacion: ofCot.id });
+    $('ofHist').innerHTML = h.length ? h.map(o => `<div class="kv"><span>${fecha(o.fecha)} · ${esc(o.registrado_por)}${o.observacion ? '<br><small>' + esc(o.observacion) + '</small>' : ''}</span><b>${usd(o.monto_sin_igv)} <small>sin IGV</small></b></div>`).join('') : 'Aún no hay ofertas.';
+  } catch (e) { $('ofHist').textContent = e.message; }
+}
+$('fOferta').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target; $('ofErr').textContent = '';
+  try {
+    await rpc('oferta_registrar', { ...T(), p_cotizacion: ofCot.id, p_monto: +f.monto.value, p_incluye_igv: f.igv.checked, p_observacion: f.obs.value });
+    toast('Oferta registrada'); f.reset(); histOferta(); cargarCots();
+  } catch (er) { $('ofErr').textContent = er.message; }
 });
 
 // ---------- asesores (admin) ----------
@@ -295,6 +322,199 @@ $('escTbl').addEventListener('input', e => {
   if (e.target.dataset.i !== undefined) escSt.on[m] = e.target.checked; else escSt.d[m] = +e.target.value; calcEsc();
 });
 $('eLote').addEventListener('input', calcEsc); $('eSal').addEventListener('input', calcEsc);
+
+// ---------- GERENCIA: utilidades ----------
+const SITC = { 'Aceptada': ['#111111', [17, 17, 17]], 'Con oferta': ['#c9a227', [201, 162, 39]], 'Cotizada': ['#ead9a0', [234, 217, 160]], 'Libre': ['#d9d9d4', [217, 217, 212]] };
+const pct = (a, b) => b ? (100 * a / b) : 0;
+const p1 = v => Number(v || 0).toFixed(1) + ' %';
+const hoy = () => new Date().toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric' });
+const hoyF = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+async function pdfBase(titulo, sub) {
+  const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  doc.setFillColor(0, 0, 0); doc.rect(0, 0, 210, 30, 'F'); doc.setFillColor(201, 162, 39); doc.rect(0, 30, 210, 1.2, 'F');
+  try { doc.addImage(await logo(), 'PNG', 14, 2.5, 23, 25.2); } catch (e) {}
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(titulo, 196, 13, { align: 'right' });
+  doc.setTextColor(226, 189, 74); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.text(sub, 196, 20, { align: 'right' });
+  doc.setTextColor(200, 200, 200); doc.text('Uso interno · Administración', 196, 25.5, { align: 'right' });
+  doc.setTextColor(20, 20, 20); return doc;
+}
+function pdfPie(doc, nombre) {
+  const np = doc.getNumberOfPages();
+  for (let i = 1; i <= np; i++) { doc.setPage(i); doc.setFontSize(7.8); doc.setTextColor(120, 120, 120);
+    doc.text('GS Automotriz · ' + nombre + ' · ' + hoy(), 14, 290); doc.text('Página ' + i + ' de ' + np, 196, 290, { align: 'right' }); }
+}
+const AT = { styles: { font: 'helvetica', fontSize: 8.6, cellPadding: 2, textColor: [20, 20, 20] }, headStyles: { fillColor: [0, 0, 0], textColor: [255, 255, 255] }, margin: { left: 14, right: 14 } };
+function h3pdf(doc, y, t) { doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(20, 20, 20); doc.text(t, 14, y); doc.setDrawColor(201, 162, 39); doc.setLineWidth(0.6); doc.line(14, y + 1.6, 60, y + 1.6); return y + 7; }
+
+// ---------- AVANCE ----------
+async function cargarAvance(force) {
+  if (!S.av || force) { try { S.av = await rpc('gerencia_avance', T()); } catch (e) { toast(e.message); return; } }
+  pintarAvance();
+}
+function avCalc() {
+  const a = S.av, tot = a.total.costo, sit = a.situacion || {}, g = k => (sit[k] || { costo: 0, items: 0, marcas: 0 });
+  const cot = g('Cotizada').costo + g('Con oferta').costo + g('Aceptada').costo;
+  const d = +$('avDesc').value, acc = +a.cotizaciones.monto_aceptado || 0, pend = tot - (+a.cotizaciones.costo_aceptado || 0);
+  return { tot, sit, g, cot, d, acc, pend, pendD: pend * (1 - d / 100), proy: acc + pend * (1 - d / 100) };
+}
+function pintarAvance() {
+  const a = S.av, k = avCalc(), c = a.cotizaciones;
+  $('avDescV').textContent = k.d + ' %';
+  $('avFind').textContent = c.aceptadas ? `Ya hay ${c.aceptadas} cotización(es) aceptada(s) por ${usd(k.acc, 0)}, que cubren el ${p1(pct(k.g('Aceptada').costo, k.tot))} del inventario.`
+    : `El ${p1(pct(k.cot, k.tot))} del inventario ya fue cotizado; todavía no hay cotizaciones aceptadas.`;
+  const kp = [['Inventario al costo', usd(k.tot, 0), n0(a.total.items) + ' productos', 0],
+    ['Cotizado', p1(pct(k.cot, k.tot)), usd(k.cot, 0) + ' al costo', 0],
+    ['Con oferta', p1(pct(k.g('Con oferta').costo, k.tot)), c.con_oferta + ' cotización(es) con oferta', 1],
+    ['Aceptado', p1(pct(k.g('Aceptada').costo, k.tot)), 'Monto de cierre ' + usd(k.acc, 0), 1],
+    ['Cotizaciones', String((c.emitidas || 0) + (c.aceptadas || 0) + (c.rechazadas || 0)), `${c.emitidas || 0} vigentes · ${c.aceptadas || 0} aceptadas · ${c.rechazadas || 0} rechazadas`, 0],
+    ['Descuento promedio', c.descuento_promedio == null ? '—' : c.descuento_promedio + ' %', 'En las cotizaciones emitidas', 1]];
+  $('avKpis').innerHTML = kp.map(x => `<div class="kpi ${x[3] ? 'gd' : ''}"><div class="l">${x[0]}</div><div class="v">${esc(x[1])}</div><div class="s">${esc(x[2])}</div></div>`).join('');
+  const orden = ['Aceptada', 'Con oferta', 'Cotizada', 'Libre'];
+  $('avBar').innerHTML = orden.map(s => { const w = pct(k.g(s).costo, k.tot); return w > 0 ? `<div style="width:${w}%;background:${SITC[s][0]}" title="${s}"></div>` : ''; }).join('');
+  $('avLeg').innerHTML = orden.map(s => `<span><i style="background:${SITC[s][0]}"></i>${s}: <b>${usd(k.g(s).costo, 0)}</b> (${p1(pct(k.g(s).costo, k.tot))}) · ${k.g(s).marcas} marcas</span>`).join('');
+  const al = a.marcas.filter(m => m.alerta);
+  $('avAlert').innerHTML = al.length ? al.map(m => `<div class="alert ${m.nivel === 'alta' ? 'bad' : m.nivel === 'info' ? 'info' : ''}"><b>${esc(m.marca)}:</b> ${esc(m.alerta)} (${esc(m.postores || '')})</div>`).join('') : '<p class="hint">Sin alertas: ninguna marca está cotizada ni comprometida con más de un postor.</p>';
+  const ms = $('avTodas').checked ? a.marcas : a.marcas.slice(0, 15);
+  $('avMarcas').innerHTML = '<tr><th>Marca</th><th class="r">Costo</th><th>Situación</th><th>Postores</th></tr>' + ms.map(m =>
+    `<tr><td><b>${esc(m.marca)}</b><br><small>${n0(m.items)} productos</small></td><td class="r">${usd(m.costo, 0)}</td><td><span class="tag" style="background:${SITC[m.situacion][0]};color:${m.situacion === 'Aceptada' ? '#fff' : '#000'}">${m.situacion}</span></td><td>${esc(m.postores || '—')}</td></tr>`).join('');
+  $('pjA').textContent = usd(k.acc, 0); $('pjP').textContent = usd(k.pend, 0); $('pjPD').textContent = usd(k.pendD, 0); $('pjT').textContent = usd(k.proy, 0);
+  $('pjI').textContent = `Equivale al ${p1(pct(k.proy, k.tot))} del costo total del inventario. Con IGV: ${usd(k.proy * 1.18, 0)}.`;
+  $('avAse').innerHTML = '<tr><th>Asesor</th><th class="r">Cotiz.</th><th class="r">Acept.</th><th class="r">Ofertas</th><th class="r">Cotizado</th></tr>' +
+    (a.asesores.map(x => `<tr><td>${esc(x.asesor)}</td><td class="r">${x.cotizaciones}</td><td class="r">${x.aceptadas}</td><td class="r">${x.ofertas}</td><td class="r">${usd(x.monto_cotizado, 0)}</td></tr>`).join('') || '<tr><td colspan="5">Sin cotizaciones.</td></tr>');
+  $('avPos').innerHTML = '<tr><th>Postor</th><th class="r">Cotiz.</th><th class="r">Ofertas</th><th class="r">Mejor oferta</th></tr>' +
+    (a.postores.map(x => `<tr><td>${esc(x.postor)}<br><small>${esc(x.doc)}</small></td><td class="r">${x.cotizaciones}</td><td class="r">${x.ofertas}</td><td class="r">${x.mejor_oferta_pct == null ? '—' : x.mejor_oferta_pct + ' % del costo'}</td></tr>`).join('') || '<tr><td colspan="4">Sin postores con cotización.</td></tr>');
+}
+$('avDesc').addEventListener('input', () => S.av && pintarAvance());
+$('avTodas').addEventListener('change', () => S.av && pintarAvance());
+$('avRefresh').addEventListener('click', () => cargarAvance(true));
+$('avPdf').addEventListener('click', async () => {
+  try {
+    await cargarAvance(true); const a = S.av, k = avCalc(), c = a.cotizaciones;
+    const doc = await pdfBase('Reporte de avance de la liquidación', 'Corte: ' + hoy());
+    let y = 40;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(doc.splitTextToSize($('avFind').textContent, 182), 14, y); y += 12;
+    const kp = [['Inventario al costo', usd(k.tot, 0)], ['Cotizado', p1(pct(k.cot, k.tot))], ['Aceptado', p1(pct(k.g('Aceptada').costo, k.tot))], ['Monto de cierre', usd(k.acc, 0)]];
+    kp.forEach((x, i) => { const bx = 14 + i * 46; doc.setFillColor(245, 245, 243); doc.rect(bx, y, 43, 20, 'F'); doc.setFillColor(i % 2 ? 201 : 0, i % 2 ? 162 : 0, i % 2 ? 39 : 0); doc.rect(bx, y, 43, 1.4, 'F');
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90); doc.text(x[0], bx + 3, y + 7);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20, 20, 20); doc.text(x[1], bx + 3, y + 15); });
+    y += 30; y = h3pdf(doc, y, 'Situación del inventario, al costo');
+    let x0 = 14; ['Aceptada', 'Con oferta', 'Cotizada', 'Libre'].forEach(s => { const w = 182 * pct(k.g(s).costo, k.tot) / 100; if (w > 0) { doc.setFillColor(...SITC[s][1]); doc.rect(x0, y, w, 9, 'F'); x0 += w; } });
+    y += 14; doc.setFontSize(8.8); doc.setFont('helvetica', 'normal');
+    ['Aceptada', 'Con oferta', 'Cotizada', 'Libre'].forEach((s, i) => { const lx = 14 + (i % 2) * 92, ly = y + Math.floor(i / 2) * 5.5; doc.setFillColor(...SITC[s][1]); doc.rect(lx, ly - 3, 3.5, 3.5, 'F');
+      doc.setTextColor(20, 20, 20); doc.text(`${s}: ${usd(k.g(s).costo, 0)} (${p1(pct(k.g(s).costo, k.tot))}) · ${k.g(s).marcas} marcas`, lx + 5.5, ly); });
+    y += 16; y = h3pdf(doc, y, 'Proyección de cierre');
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
+    doc.text(doc.splitTextToSize(`Aceptado ${usd(k.acc, 0)} + pendiente ${usd(k.pend, 0)} al costo con ${k.d} % de descuento (${usd(k.pendD, 0)}) = proyección total ${usd(k.proy, 0)} sin IGV (${p1(pct(k.proy, k.tot))} del costo; con IGV ${usd(k.proy * 1.18, 0)}).`, 182), 14, y); y += 13;
+    const al = a.marcas.filter(m => m.alerta);
+    y = h3pdf(doc, y, 'Alertas'); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.2);
+    if (!al.length) { doc.text('Sin alertas: ninguna marca está comprometida con más de un postor.', 14, y); y += 8; }
+    else al.forEach(m => { const t = doc.splitTextToSize(`• ${m.marca}: ${m.alerta} (${m.postores || ''})`, 182); doc.text(t, 14, y); y += t.length * 4.3 + 1.5; });
+    y += 3;
+    doc.autoTable({ ...AT, startY: y, head: [['Marca de vehículo', 'Productos', 'Costo', 'Situación', 'Postores']],
+      body: a.marcas.slice(0, 15).map(m => [m.marca, n0(m.items), usd(m.costo, 0), m.situacion, m.postores || '-']),
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 4: { cellWidth: 60 } } });
+    y = doc.lastAutoTable.finalY + 8; if (y > 250) { doc.addPage(); y = 20; }
+    y = h3pdf(doc, y, 'Por asesor');
+    doc.autoTable({ ...AT, startY: y, head: [['Asesor', 'Cotizaciones', 'Aceptadas', 'Ofertas', 'Monto cotizado']],
+      body: a.asesores.map(x => [x.asesor, x.cotizaciones, x.aceptadas, x.ofertas, usd(x.monto_cotizado, 0)]), columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+    y = doc.lastAutoTable.finalY + 8; if (y > 250) { doc.addPage(); y = 20; }
+    y = h3pdf(doc, y, 'Cotizaciones');
+    doc.autoTable({ ...AT, startY: y, head: [['N°', 'Fecha', 'Postor', 'Descripción', 'Estado', 'Precio', 'Cierre']],
+      body: a.lista.map(x => [x.numero, fecha(x.fecha), x.postor, x.descripcion, x.estado, usd(x.precio, 0), usd(x.cierre, 0)]),
+      styles: { ...AT.styles, fontSize: 7.8 }, columnStyles: { 3: { cellWidth: 52 }, 5: { halign: 'right' }, 6: { halign: 'right' } } });
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+    y = doc.lastAutoTable.finalY + 6; if (y > 280) { doc.addPage(); y = 20; }
+    doc.text('Montos sin IGV. Monto de cierre: última oferta registrada o, si no hay ofertas, el precio cotizado.', 14, y);
+    pdfPie(doc, 'Reporte de avance'); doc.save('Reporte_avance_liquidacion_' + hoyF() + '.pdf');
+  } catch (e) { toast('No se pudo generar el reporte: ' + e.message); }
+});
+$('avXls').addEventListener('click', async () => {
+  try {
+    await cargarAvance(true); const a = S.av, k = avCalc(); const of = await rpc('gerencia_ofertas', T());
+    const wb = XLSX.utils.book_new(), add = (n, aoa, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa); if (w) ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, n); };
+    add('Resumen', [['GS AUTOMOTRIZ · Avance de la liquidación · ' + hoy()], [], ['Indicador', 'Valor'], ['Inventario al costo (sin IGV)', k.tot],
+      ['Cotizado al costo', k.cot], ['Con oferta al costo', k.g('Con oferta').costo], ['Aceptado al costo', k.g('Aceptada').costo], ['Monto de cierre aceptado', k.acc],
+      ['Pendiente al costo', k.pend], ['Descuento supuesto para lo pendiente (%)', k.d], ['Proyección total (sin IGV)', k.proy], ['Descuento promedio cotizado (%)', a.cotizaciones.descuento_promedio]], [44, 18]);
+    add('Marcas', [['Marca', 'Productos', 'Unidades', 'Costo', 'Situación', 'Cotizaciones', 'Postores', 'Alerta'], ...a.marcas.map(m => [m.marca, m.items, +m.unidades, +m.costo, m.situacion, m.cotizaciones, m.postores || '', m.alerta || ''])], [24, 10, 10, 14, 12, 12, 40, 30]);
+    add('Cotizaciones', [['N°', 'Fecha', 'Estado', 'Postor', 'Asesor', 'Descripción', 'Productos', 'Descuento %', 'Precio sin IGV', 'Costo', 'Ofertas', 'Monto de cierre'],
+      ...a.lista.map(x => [x.numero, fecha(x.fecha), x.estado, x.postor, x.asesor, x.descripcion, x.items, +x.descuento, +x.precio, +x.costo, x.ofertas, +x.cierre])], [14, 11, 10, 30, 20, 40, 10, 10, 14, 14, 8, 14]);
+    add('Ofertas', [['Fecha', 'Cotización', 'Postor', 'Descripción', 'Monto ofrecido', 'Incluye IGV', 'Monto sin IGV', 'Costo', '% del costo', 'Registró', 'Observación'],
+      ...of.map(o => [fecha(o.fecha), o.cotizacion, o.postor, o.descripcion, +o.monto, o.incluye_igv ? 'Sí' : 'No', +o.monto_sin_igv, +o.costo, +(pct(o.monto_sin_igv, o.costo)).toFixed(1), o.registrado_por, o.observacion || ''])], [11, 14, 30, 40, 14, 10, 14, 14, 10, 20, 30]);
+    add('Asesores', [['Asesor', 'Cotizaciones', 'Aceptadas', 'Ofertas', 'Monto cotizado'], ...a.asesores.map(x => [x.asesor, x.cotizaciones, x.aceptadas, x.ofertas, +x.monto_cotizado])], [28, 12, 10, 10, 16]);
+    add('Postores', [['Postor', 'Documento', 'Cotizaciones', 'Aceptadas', 'Ofertas', 'Mejor oferta (% del costo)'], ...a.postores.map(x => [x.postor, x.doc, x.cotizaciones, x.aceptadas, x.ofertas, x.mejor_oferta_pct])], [32, 18, 12, 10, 10, 22]);
+    XLSX.writeFile(wb, 'Avance_liquidacion_' + hoyF() + '.xlsx');
+  } catch (e) { toast('No se pudo generar el Excel: ' + e.message); }
+});
+
+// ---------- OFERTAS ----------
+let UMB = { ap: 10, ob: 30, mn: 50 };
+try { Object.assign(UMB, JSON.parse(localStorage.getItem('gs-umbrales') || '{}')); } catch (e) {}
+async function cargarOfertas() {
+  try { S.of = await rpc('gerencia_ofertas', T()); } catch (e) { toast(e.message); return; }
+  const sel = $('ofMarca'), cur = sel.value;
+  const ms = [...new Set(S.of.flatMap(o => o.marcas || []))].sort();
+  sel.innerHTML = '<option value="">Todas las ofertas</option>' + ms.map(m => `<option>${esc(m)}</option>`).join('');
+  if (ms.includes(cur)) sel.value = cur;
+  $('ofAp').value = UMB.ap; $('ofOb').value = UMB.ob; $('ofMn').value = UMB.mn; pintarOfertas();
+}
+function evalOf(o) {
+  const p = pct(o.monto_sin_igv, o.costo), pA = o.costo * (1 - UMB.ap / 100), pO = o.costo * (1 - UMB.ob / 100), pM = o.costo * (1 - UMB.mn / 100);
+  const zona = o.monto_sin_igv >= pO ? ['ok', 'Dentro del objetivo'] : o.monto_sin_igv >= pM ? ['neg', 'Negociable'] : ['bajo', 'Bajo el mínimo: elevar a Gerencia'];
+  const contra = o.monto_sin_igv >= pA ? null : Math.max(pO, (o.monto_sin_igv + pA) / 2);
+  return { p, zona, contra, pO, pM };
+}
+function pintarOfertas() {
+  const m = $('ofMarca').value;
+  let l = S.of.filter(o => !m || (o.marcas || []).includes(m));
+  if (m) l = l.slice().sort((a, b) => pct(b.monto_sin_igv, b.costo) - pct(a.monto_sin_igv, a.costo));
+  $('ofFind').textContent = !S.of.length ? 'Aún no hay ofertas registradas. Los asesores las registran desde Cotizaciones con el botón “Oferta”.'
+    : m ? `${l.length} oferta(s) que incluyen ${m}, ordenadas de la mejor a la peor según el porcentaje del costo que ofrecen.`
+    : `${S.of.length} oferta(s) registradas. Umbrales: apertura ${UMB.ap} %, objetivo ${UMB.ob} %, mínimo ${UMB.mn} % de descuento.`;
+  $('ofLista').innerHTML = l.map((o, i) => { const e = evalOf(o); return `<div class="it" style="grid-template-columns:minmax(0,1fr)"><div>
+      <div class="t">${m ? `<span class="rank">${i + 1}</span>` : ''}${esc(o.postor)} · ${esc(o.cotizacion)} <span class="zona ${e.zona[0]}">${e.zona[1]}</span></div>
+      <div class="s">${esc(o.descripcion)} · ${fecha(o.fecha)} · registró ${esc(o.registrado_por)} · cotización ${esc(o.estado)}</div>
+      ${o.observacion ? `<div class="s">“${esc(o.observacion)}”</div>` : ''}
+      <div class="ofx"><div><small>Oferta sin IGV</small><b>${usd(o.monto_sin_igv, 0)}</b></div><div><small>% del costo</small><b>${p1(e.p)}</b></div>
+      <div><small>Descuento implícito</small><b>${p1(100 - e.p)}</b></div><div><small>Precio cotizado</small><b>${usd(o.precio_cotizado, 0)}</b></div>
+      <div><small>Precio objetivo</small><b>${usd(e.pO, 0)}</b></div><div><small>Contraoferta sugerida</small><b>${['Aceptada', 'Rechazada'].includes(o.estado) ? 'Cerrada' : e.contra ? usd(e.contra, 0) : 'Aceptable'}</b></div></div></div></div>`; }).join('');
+}
+['ofAp', 'ofOb', 'ofMn'].forEach(id => $(id).addEventListener('input', () => {
+  UMB = { ap: +$('ofAp').value || 0, ob: +$('ofOb').value || 0, mn: +$('ofMn').value || 0 };
+  try { localStorage.setItem('gs-umbrales', JSON.stringify(UMB)); } catch (e) {} pintarOfertas();
+}));
+$('ofMarca').addEventListener('change', pintarOfertas);
+$('ofXls').addEventListener('click', () => {
+  try {
+    const m = $('ofMarca').value, l = S.of.filter(o => !m || (o.marcas || []).includes(m));
+    const ws = XLSX.utils.aoa_to_sheet([['GS AUTOMOTRIZ · Ofertas recibidas' + (m ? ' que incluyen ' + m : '') + ' · ' + hoy()], [],
+      ['Fecha', 'Cotización', 'Postor', 'Documento', 'Descripción', 'Oferta sin IGV', 'Costo', '% del costo', 'Zona', 'Precio cotizado', 'Contraoferta sugerida', 'Asesor', 'Observación'],
+      ...l.map(o => { const e = evalOf(o); return [fecha(o.fecha), o.cotizacion, o.postor, o.postor_doc, o.descripcion, +o.monto_sin_igv, +o.costo, +e.p.toFixed(1), e.zona[1], +o.precio_cotizado, e.contra ? Math.round(e.contra) : '', o.asesor, o.observacion || '']; })]);
+    ws['!cols'] = [11, 14, 30, 16, 40, 14, 14, 10, 26, 14, 16, 20, 30].map(w => ({ wch: w }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ofertas'); XLSX.writeFile(wb, 'Ofertas_' + hoyF() + '.xlsx');
+  } catch (e) { toast('No se pudo generar el Excel: ' + e.message); }
+});
+
+// ---------- ESCENARIOS: PDF ----------
+$('escPdf').addEventListener('click', async () => {
+  if (!escSt) return;
+  try {
+    const doc = await pdfBase('Simulación de escenarios de venta', 'Fecha: ' + hoy());
+    let y = 40; doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.text(doc.splitTextToSize($('escFind').textContent, 182), 14, y); y += 10;
+    [['Escenario 1 · Todo en un lote', $('e1v').textContent, $('e1s').textContent, [0, 0, 0]], ['Escenario 2 · Por marcas + saldo', $('e2v').textContent, $('e2s').textContent, [201, 162, 39]]].forEach((e, i) => {
+      const bx = 14 + i * 93; doc.setFillColor(245, 245, 243); doc.rect(bx, y, 89, 26, 'F'); doc.setFillColor(...e[3]); doc.rect(bx, y, 89, 1.6, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.text(e[0], bx + 4, y + 8); doc.setFontSize(17); doc.text(e[1], bx + 4, y + 17);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90); doc.text(e[2], bx + 4, y + 23); doc.setTextColor(20, 20, 20); });
+    y += 34; y = h3pdf(doc, y, 'Paquetes por marca');
+    const T0 = S.esc.total; let pv = 0;
+    const body = escSt.ms.filter(m => escSt.on[m.marca]).map(m => { pv += m.valor; const d = escSt.d[m.marca]; return [m.marca, usd(m.valor, 0), d + ' %', usd(m.valor * (1 - d / 100), 0)]; });
+    const ds = +$('eSal').value; body.push(['Saldo (resto)', usd(T0 - pv, 0), ds + ' %', usd((T0 - pv) * (1 - ds / 100), 0)]);
+    doc.autoTable({ ...AT, startY: y, head: [['Paquete', 'Valor al costo', 'Descuento', 'Se recupera']], body, columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } } });
+    y = doc.lastAutoTable.finalY + 6; doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
+    doc.text(`Lote total: descuento ${$('eLote').value} % sobre ${usd(T0, 0)} al costo.`, 14, y);
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90); doc.text('Montos al costo sin IGV. Simulación con supuestos de descuento; no son ofertas recibidas.', 14, y + 6);
+    pdfPie(doc, 'Simulación de escenarios'); doc.save('Simulacion_escenarios_' + hoyF() + '.pdf');
+  } catch (e) { toast('No se pudo generar el PDF: ' + e.message); }
+});
 
 // ---------- PDF ----------
 let logoData = null;
