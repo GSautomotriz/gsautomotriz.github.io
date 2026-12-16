@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<title>Cotizador de liquidación · GS Automotriz</title>
+<link rel="icon" href="https://gsautomotriz.github.io/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap hd">
+    <img src="https://gsautomotriz.github.io/logo.png" alt="GS Automotriz" class="logo">
+    <div class="ttl"><div class="sm">Liquidación de almacén 2026</div><h1>Cotizador</h1></div>
+    <div class="me" id="me" hidden>
+      <span id="meName"></span>
+      <button class="ghost" id="btnPerfil" type="button">Mi correo</button>
+      <button class="ghost" id="btnSalir" type="button">Salir</button>
+    </div>
+  </div>
+  <nav class="wrap tabs" id="tabs" hidden>
+    <a href="#cotizar">Cotizar</a>
+    <a href="#cotizaciones">Cotizaciones</a>
+    <a href="#postores">Postores</a>
+    <a href="#asesores" class="adm">Asesores</a>
+    <a href="#escenarios" class="adm">Escenarios</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <!-- ============ INGRESO ============ -->
+  <section id="v-login" class="view">
+    <div class="login card">
+      <h2>Ingresar al cotizador</h2>
+      <div class="seg" role="tablist">
+        <button type="button" class="on" data-l="asesor">Asesor de ventas</button>
+        <button type="button" data-l="admin">Administrador</button>
+      </div>
+      <form id="fAsesor">
+        <p class="hint">Si es su primera vez, quedará registrado con estos datos.</p>
+        <label>Primer nombre<input name="nombre" required autocomplete="given-name"></label>
+        <label>Primer apellido<input name="apellido" required autocomplete="family-name"></label>
+        <label>Celular<input name="celular" required inputmode="tel" placeholder="9 dígitos" autocomplete="tel"></label>
+        <button class="btn" type="submit">Ingresar</button>
+      </form>
+      <form id="fAdmin" hidden>
+        <label>Celular<input name="celular" required inputmode="tel"></label>
+        <label>Clave<input name="clave" type="password" required autocomplete="current-password"></label>
+        <button class="btn" type="submit">Ingresar como administrador</button>
+      </form>
+      <p class="err" id="loginErr"></p>
+    </div>
+  </section>
+
+  <!-- ============ COTIZAR ============ -->
+  <section id="v-cotizar" class="view" hidden>
+    <div class="cgrid">
+      <div class="steps">
+        <div class="card">
+          <h2><span class="n">1</span>Postor</h2>
+          <div class="row2">
+            <input id="buscaPostor" type="search" placeholder="Buscar por nombre, RUC o DNI" aria-label="Buscar postor">
+            <button class="btn sec" type="button" id="nuevoPostor">+ Nuevo postor</button>
+          </div>
+          <select id="selPostor" size="5" aria-label="Postor"></select>
+          <p class="hint" id="postorInfo"></p>
+        </div>
+
+        <div class="card">
+          <h2><span class="n">2</span>¿Qué se cotiza?</h2>
+          <div class="opts" id="modos">
+            <label class="opt"><input type="radio" name="modo" value="lote" checked><b>Lote total</b><span id="mLote"></span></label>
+            <label class="opt"><input type="radio" name="modo" value="marcas"><b>Paquetes por marca</b><span>Una o varias marcas</span></label>
+            <label class="opt"><input type="radio" name="modo" value="saldo"><b>Saldo</b><span id="mSaldo"></span></label>
+          </div>
+          <div id="marcasBox" hidden>
+            <p class="hint">Paquetes principales</p>
+            <div class="mk" id="mkMain"></div>
+            <details><summary>Otras marcas de vehículo</summary><div class="mk" id="mkOther"></div></details>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="n">3</span>Descuento y presentación</h2>
+          <div class="chips" id="chips">
+            <button type="button" data-d="10">10 %<small>Apertura</small></button>
+            <button type="button" data-d="30">30 %<small>Objetivo</small></button>
+            <button type="button" data-d="50">50 %<small>Mínimo</small></button>
+          </div>
+          <label class="inl">Otro descuento <input id="desc" type="number" min="0" max="90" step="0.5" value="10"> %</label>
+          <label class="chk"><input type="checkbox" id="conIgv" checked> Mostrar el precio con IGV en el PDF</label>
+        </div>
+      </div>
+
+      <aside class="card sum" id="resumen">
+        <h2>Resumen</h2>
+        <p id="rDesc" class="rdesc"></p>
+        <div class="kv"><span>Productos</span><b id="rItems">—</b></div>
+        <div class="kv"><span>Unidades</span><b id="rUnid">—</b></div>
+        <div class="kv"><span>Descuento</span><b id="rDto">—</b></div>
+        <div class="kv big"><span>Precio sin IGV</span><b id="rPrecio">—</b></div>
+        <div class="kv"><span>IGV 18 %</span><b id="rIgv">—</b></div>
+        <div class="kv"><span>Total con IGV</span><b id="rTotal">—</b></div>
+        <p class="warn" id="rWarn" hidden>Descuento mayor al 50 %: requiere autorización de Gerencia.</p>
+        <button class="btn" type="button" id="emitir">Emitir cotización</button>
+        <p class="err" id="cotErr"></p>
+        <div id="emitida" hidden class="done">
+          <p>Cotización emitida <b id="eNum"></b></p>
+          <button class="btn" type="button" id="ePdf">Descargar PDF</button>
+          <button class="btn sec" type="button" id="eXls">Descargar Excel</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ COTIZACIONES ============ -->
+  <section id="v-cotizaciones" class="view" hidden>
+    <div class="bar">
+      <h2>Cotizaciones emitidas</h2>
+      <input id="buscaCot" type="search" placeholder="Buscar por número, postor o asesor" aria-label="Buscar cotización">
+      <select id="filtroEstado" aria-label="Estado"><option value="">Todos los estados</option><option>Emitida</option><option>Aceptada</option><option>Rechazada</option><option>Anulada</option></select>
+    </div>
+    <div id="listaCot" class="list"></div>
+  </section>
+
+  <!-- ============ POSTORES ============ -->
+  <section id="v-postores" class="view" hidden>
+    <div class="bar">
+      <h2>Postores registrados</h2>
+      <input id="buscaPost2" type="search" placeholder="Buscar" aria-label="Buscar postor">
+      <button class="btn sec" type="button" id="nuevoPostor2">+ Nuevo postor</button>
+    </div>
+    <div id="listaPost" class="list"></div>
+  </section>
+
+  <!-- ============ ASESORES (admin) ============ -->
+  <section id="v-asesores" class="view" hidden>
+    <div class="bar"><h2>Asesores y administradores</h2></div>
+    <div id="listaAse" class="list"></div>
+  </section>
+
+  <!-- ============ ESCENARIOS (admin) ============ -->
+  <section id="v-escenarios" class="view" hidden>
+    <div class="bar"><h2>Comparar escenarios de venta</h2></div>
+    <p class="find" id="escFind"></p>
+    <div class="egrid">
+      <div class="card e1"><div class="lbl">Escenario 1 · Todo en un lote</div><div class="bigv" id="e1v"></div><div class="hint" id="e1s"></div></div>
+      <div class="card e2"><div class="lbl">Escenario 2 · Por marcas + saldo</div><div class="bigv" id="e2v"></div><div class="hint" id="e2s"></div></div>
+    </div>
+    <div class="cgrid">
+      <div class="card">
+        <h3>Paquetes por marca</h3>
+        <div class="tbl" id="escTbl"></div>
+      </div>
+      <div class="card">
+        <h3>Lote total</h3>
+        <label class="inl">Descuento <input type="range" id="eLote" min="0" max="70" step="5" value="30"> <b id="eLoteV"></b></label>
+        <h3 style="margin-top:18px">Saldo</h3>
+        <div class="kv"><span>Valor al costo</span><b id="eSalV"></b></div>
+        <label class="inl">Descuento <input type="range" id="eSal" min="0" max="80" step="5" value="50"> <b id="eSalD"></b></label>
+        <div class="kv"><span>Se recupera</span><b id="eSalR"></b></div>
+        <p class="hint">Montos al costo sin IGV. Visible solo para administradores.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ Diálogos ============ -->
+<dialog id="dPostor">
+  <form id="fPostor" method="dialog">
+    <h2 id="dPostorT">Nuevo postor</h2>
+    <div class="row2">
+      <label>Documento<select name="tipo_doc"><option>RUC</option><option>DNI</option></select></label>
+      <label>Número<input name="num_doc" required inputmode="numeric"></label>
+    </div>
+    <label>Nombre o razón social<input name="nombre" required></label>
+    <label>Persona de contacto<input name="contacto"></label>
+    <div class="row2">
+      <label>Celular<input name="celular" inputmode="tel"></label>
+      <label>Ciudad<input name="ciudad"></label>
+    </div>
+    <label>Correo<input name="correo" type="email"></label>
+    <p class="err" id="postErr"></p>
+    <div class="act"><button class="btn sec" value="cancel" type="button" data-close>Cancelar</button><button class="btn" type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dAsesor">
+  <form id="fAse" method="dialog">
+    <h2>Editar usuario</h2>
+    <div class="row2">
+      <label>Nombre<input name="nombre" required></label>
+      <label>Apellido<input name="apellido" required></label>
+    </div>
+    <div class="row2">
+      <label>Celular<input name="celular" required inputmode="tel"></label>
+      <label>Correo<input name="correo" type="email"></label>
+    </div>
+    <label class="chk"><input type="checkbox" name="activo"> Activo (puede ingresar)</label>
+    <p class="err" id="aseErr"></p>
+    <div class="act"><button class="btn sec" type="button" data-close>Cancelar</button><button class="btn" type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dPerfil">
+  <form id="fPerfil" method="dialog">
+    <h2>Mi correo</h2>
+    <p class="hint">Aparecerá en las cotizaciones que usted emita.</p>
+    <label>Correo<input name="correo" type="email"></label>
+    <div class="act"><button class="btn sec" type="button" data-close>Cancelar</button><button class="btn" type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<footer class="wrap foot">GS Automotriz · Sullca Mamani Gregorio Doroteo · RUC 10293841328 · Uso interno</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
